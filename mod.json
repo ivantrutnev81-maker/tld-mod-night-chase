@@ -1,10 +1,10 @@
 {
   "id": "night_chase_mod",
-  "name": "Ночная погоня",
-  "version": "0.1.0",
+  "name": "The SVO Drive",
+  "version": "0.2.0",
   "min_game_version": "2026/12/25",
   "entry_pck": "mod.pck",
   "entry_script": "res://mods/night_chase_mod/boot.gd",
   "dependencies": [],
-  "sha256": "d2a98963ca08dc0800adb6a07555f7e0c26f0a6024e3fb58dd04cafec530805d"
+  "sha256": "9a1d1a97dddac299b096dd2ddd6728c44f72d089c79dcb75e1349e24835b8cc4"
 }

@@ -12,11 +12,11 @@ using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
 internal sealed class NightChaseSetup : Form {
-    const string NameOfMod = "Night Chase 0.1.0";
+    const string NameOfMod = "The SVO Drive 0.2.0";
     const string DefaultGame = @"C:\Program Files (x86)\Steam\steamapps\common\The Long Drive";
     const string AutoloadKey = "NightChaseBoot";
     const string Hook = "\"*user://night_chase_mod_pack/boot.gd\"";
-    const string Stamp = "Night Chase 0.1.0 / 4.8";
+    const string Stamp = "The SVO Drive 0.2.0 / 4.8";
     const string PckName = "mod.pck";
     const string PckGzResource = "mod.pck.gz";
     static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
@@ -90,7 +90,7 @@ internal sealed class NightChaseSetup : Form {
     }
 
     static string StampText() { return File.Exists(Marker) ? File.ReadAllText(Marker) : ""; }
-    static bool IsInstalled() { return StampText().StartsWith("Night Chase ", StringComparison.Ordinal) && File.Exists(Marker); }
+    static bool IsInstalled() { return File.Exists(Marker) && (StampText().StartsWith("Night Chase ", StringComparison.Ordinal) || StampText().StartsWith("The SVO Drive ", StringComparison.Ordinal)); }
     static bool IsCurrentInstalled() { return StampText().StartsWith(Stamp + "\n", StringComparison.Ordinal); }
 
     static void RequireGameClosed() {
@@ -240,7 +240,7 @@ internal sealed class NightChaseSetup : Form {
     static void ValidateStamp(out byte[] orig, out byte[] added, out string hadFlag) {
         CheckLink(Marker); CheckLink(Prior); CheckLink(Installed);
         if (!IsInstalled() || !File.Exists(Prior) || !File.Exists(Installed))
-            throw new IOException("Не найдена резервная копия Night Chase.");
+            throw new IOException("Не найдена резервная копия The SVO Drive.");
         orig = Read(Prior);
         added = Read(Installed);
         string[] stamp = StampText().TrimEnd().Split('\n');
@@ -279,7 +279,7 @@ internal sealed class NightChaseSetup : Form {
         ReplaceFile(Path.Combine(Mod, PckName), newPck);
         ReplaceFile(Path.Combine(Mod, "boot.gd"), newBoot);
         ReplaceFile(Marker, Utf8.GetBytes(newMarker));
-        return "Night Chase обновлён/переустановлен.\nДругие моды, локализация и сохранения не затронуты.\nКопия в " + backup;
+        return "The SVO Drive обновлён/переустановлен.\nДругие моды, локализация и сохранения не затронуты.\nКопия в " + backup;
     }
 
     static string Install(string game) {
@@ -321,7 +321,7 @@ internal sealed class NightChaseSetup : Form {
                 if (Directory.GetFileSystemEntries(stage).Length == 0) Directory.Delete(stage);
             }
         }
-        return "Готово! Night Chase установлен.\nЗапустите The Long Drive через Steam. возьмите любой предмет для звонка.\nДругие моды, русификатор и сохранения не затронуты.";
+        return "Готово! The SVO Drive установлен.\nЗапустите The Long Drive через Steam. Возьмите любой предмет для звонка.\nДругие моды, русификатор и сохранения не затронуты.";
     }
 
     static string Restore() {
@@ -346,7 +346,7 @@ internal sealed class NightChaseSetup : Form {
         else ReplaceFile(Cfg, result);
         try { Directory.Move(Mod, Path.Combine(backup, "night_chase_mod_pack")); }
         catch { ReplaceFile(Cfg, now); throw; }
-        return "Night Chase удалён. Прежний override.cfg восстановлен.\nКаталог звуков сохранён.\nРезервная копия в " + backup;
+        return "The SVO Drive удалён. Прежний override.cfg восстановлен.\nКаталог звуков сохранён.\nРезервная копия в " + backup;
     }
 
     readonly TextBox pathBox = new TextBox();
@@ -378,15 +378,15 @@ internal sealed class NightChaseSetup : Form {
 
     void ShowState() {
         if (IsCurrentInstalled()) {
-            state.Text = "Установлен Night Chase 0.1.0   •   можно переустановить/обновить или удалить";
+            state.Text = "Установлен The SVO Drive 0.2.0   •   можно переустановить/обновить или удалить";
             state.ForeColor = Color.FromArgb(148, 228, 178);
             apply.Text = "Обновить / Переуст.";
             apply.Enabled = true;
             restore.Enabled = true;
         } else if (IsInstalled()) {
-            state.Text = "Обнаружена другая версия Night Chase   •   доступно обновление до 0.1.0";
+            state.Text = "Найдена предыдущая версия мода   •   доступно обновление до 0.2.0";
             state.ForeColor = Accent;
-            apply.Text = "Обновить до 0.1.0";
+            apply.Text = "Обновить до 0.2.0";
             apply.Enabled = true;
             restore.Enabled = true;
         } else {
@@ -427,7 +427,7 @@ internal sealed class NightChaseSetup : Form {
         BackColor = Color.FromArgb(20, 28, 32);
 
         LabelAt("THE LONG DRIVE    /    GODOT 4.8", 24, 18, 520, 24, 9, Accent, FontStyle.Bold);
-        LabelAt("Ночная погоня   /   0.1.0", 23, 41, 600, 44, 21, Ink, FontStyle.Bold);
+        LabelAt("The SVO Drive   /   0.2.0", 23, 41, 600, 44, 21, Ink, FontStyle.Bold);
         state.SetBounds(25, 92, 610, 28);
         state.Font = new Font("Segoe UI", 10, FontStyle.Bold);
         Controls.Add(state);
@@ -448,7 +448,7 @@ internal sealed class NightChaseSetup : Form {
 
         LabelAt(
             "Сначала закройте игру. TheLongDrive.exe и сохранения не изменяются.\n" +
-            "Первый предмет запускает звонок. Клавиша J открывает сообщения.\n" +
+            "Первый предмет запускает звонок. Клавиша Y открывает сообщения.\n" +
             "Ночью вас ищет фургон. Воздушная тревога возможна и днём.\n" +
             "Положите свои WAV в %APPDATA%\\TLD\\night_chase_mod\\assets\\audio.\n" +
             "Для совместной игры поставьте одну версию мода всем участникам.",
@@ -457,7 +457,7 @@ internal sealed class NightChaseSetup : Form {
 
         ButtonAt(apply, "Установить", 27, 340, 204, BackColor, Accent, delegate { Execute(false); });
         ButtonAt(restore, "Удалить мод", 242, 340, 174, Ink, minor, delegate {
-            if (MessageBox.Show(this, "Удалить Night Chase и вернуть прежний override.cfg?\nКаталог звуков останется на месте.", NameOfMod, MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+            if (MessageBox.Show(this, "Удалить The SVO Drive и вернуть прежний override.cfg?\nКаталог звуков останется на месте.", NameOfMod, MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
                 Execute(true);
         });
         ButtonAt(new Button(), "Закрыть", 512, 340, 120, Ink, minor, delegate { Close(); });

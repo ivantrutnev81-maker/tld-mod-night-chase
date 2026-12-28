@@ -1,3 +1,6 @@
 .godot/
 __pycache__/
 *.log
+dist/
+tests/profile_*/
+tests/upstream/

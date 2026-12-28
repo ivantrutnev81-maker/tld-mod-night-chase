@@ -307,6 +307,7 @@ def npc():
     for s,side in [(-1,'L'),(1,'R')]:
         joint('Thigh'+side,(s*.117,0,.919),(s*.133,.01,.518),'Pelvis')
         joint('Shin'+side,(s*.133,.01,.518),(s*.136,0,.109),'Thigh'+side)
+        joint('Boot'+side,(s*.136,0,.109),(s*.136,.174,.059),'Shin'+side)
         joint('Arm'+side,(s*.219,0,1.438),(s*.302,0,1.159),'Chest')
         joint('Fore'+side,(s*.302,0,1.159),(s*.345,.064,.884),'Arm'+side)
     bpy.ops.object.mode_set(mode='OBJECT')
@@ -353,6 +354,7 @@ def npc():
         tube((s*.133,.01,.53),(s*.136,0,.197),.089,'pants',.075)
         for i in range(3):orb((s*.136,0,.221+i*.026),(.084,.083,.034),'pants',rot(i*.11),n=10)
         cy((s*.136,0,.137),.076,.164,'leather','z')
+        bone='Boot'+side
         box((s*.136,.052,.066),(.154,.269,.111),'leather',.057)
         box((s*.136,.052,.019),(.157,.285,.038),'gap',.044)
         for i in range(6):
@@ -369,23 +371,58 @@ def npc():
         for i in range(4):tube((s*.35,.049+i*.017,.856),(s*.343,.048+i*.017,.785+abs(1-i)*.009),.011,'skin',.009,8)
         orb((s*.324,.108,.863),(.016,.017,.041),'skin',rot(.49))
     mesh=finish('Uniform');mesh.parent=rig;mesh.modifiers.new('Armature','ARMATURE').object=rig
+    # Blend adjacent sections in a band around each joint. Rigid kit stays
+    # outside the bend. The boot has its own articulated sole.
+    vg=mesh.vertex_groups
+    for side in ['L','R']:
+        for upper,lower,pivot,width in [('Arm','Fore',1.159,.083),('Thigh','Shin',.518,.093),('Shin','Boot',.109,.061)]:
+            high,low=vg[upper+side],vg[lower+side]
+            for vert in mesh.data.vertices:
+                if abs(vert.co.z-pivot)>=width or not any(g.group in (high.index,low.index) for g in vert.groups):continue
+                t=.5+.5*(vert.co.z-pivot)/width
+                t=t*t*(3-2*t)
+                high.add([vert.index],t,'REPLACE')
+                low.add([vert.index],1-t,'REPLACE')
     rig.animation_data_create();bpy.context.scene.render.fps=24
-    for name,length in [('idle',60),('sit_drive',48),('run',20),('grab_detain',36)]:
+    for name,length in [('idle',60),('sit_drive',48),('sit_passenger',48),('run',16),('grab_detain',36)]:
         act=bpy.data.actions.new(name);rig.animation_data.action=act
-        for frame in [0,length//4,length//2,3*length//4,length]:
+        for frame in range(0,length+1,1 if name=="run" else 3):
             a=frame/length*tau;wave=sin(a)
+            def stride(sign):
+                phase=a+(0 if sign==1 else pi)
+                swing=sin(phase)
+                flex=max(0,cos(phase-.24))
+                upper=.19+.68*swing
+                lower=-.27-.96*flex**1.4-.17*(swing+1)
+                ankle=-(upper+lower)-.43*flex
+                return upper,lower,ankle,.401*cos(upper)+.409*cos(upper+lower)
+            drop=max(stride(-1)[3],stride(1)[3])-.81
             for b in rig.pose.bones:
                 k=b.name;w=wave if k.endswith('R') else -wave
                 angle=0;z=0
-                if k=='Chest':angle=-.022*wave-(.189 if name=='run' else .04)
-                if k=='Head':angle=.047*wave
-                if k=='Pelvis':z=.05*abs(wave) if name=='run' else .006*wave
-                if k.startswith('Arm'):angle={'idle':.031*w,'sit_drive':.83,'run':-.74*w,'grab_detain':1.26-.16*cos(a)}[name]
-                if k.startswith('Fore'):angle={'idle':.069,'sit_drive':.843,'run':1.09,'grab_detain':.35}[name]
-                if k.startswith('Thigh'):angle={'idle':0,'sit_drive':1.43,'run':.83*w+.19,'grab_detain':.093*w}[name]
-                if k.startswith('Shin'):angle={'idle':0,'sit_drive':-1.265,'run':-.64+.53*w,'grab_detain':-.124}[name]
+                twist=0
+                tilt=0
+                hip,knee,ankle,_=stride(1 if k.endswith('R') else -1)
+                if k=='Chest':
+                    angle=-.164 if name=='run' else -.028-.018*wave
+                    twist=-.13*wave if name=='run' else .017*wave
+                if k=='Head':
+                    angle=.115 if name=='run' else .032*wave
+                    twist=-.055*wave
+                if k=='Pelvis':
+                    z=drop if name=='run' else .003*wave
+                    twist=.068*wave if name=='run' else 0
+                if k.startswith('Arm'):
+                    angle={'idle':-.082+.041*w,'sit_drive':.71,'sit_passenger':.29,'run':-.56*w-.22,'grab_detain':1.12-.13*cos(a)}[name]
+                    tilt=(.12 if name=='run' else .055)*(1 if k.endswith('R') else -1)
+                if k.startswith('Fore'):
+                    angle={'idle':.205,'sit_drive':.884,'sit_passenger':.93,'run':1.19-.17*w,'grab_detain':.408}[name]
+                    tilt=(-.36 if name.startswith('sit') else -.169)*(1 if k.endswith('R') else -1)
+                if k.startswith('Thigh'):angle=1.48 if name.startswith('sit') else (hip if name=='run' else .075)
+                if k.startswith('Shin'):angle=-1.38 if name.startswith('sit') else (knee if name=='run' else -.15)
+                if k.startswith('Boot'):angle=-.10 if name.startswith('sit') else (ankle if name=='run' else .075)
                 mat3=b.bone.matrix_local.to_3x3();b.rotation_mode='QUATERNION'
-                b.rotation_quaternion=(mat3.inverted()@rot(angle)@mat3).to_quaternion()
+                b.rotation_quaternion=(mat3.inverted()@rot(twist,'Z')@rot(tilt,'Y')@rot(angle)@mat3).to_quaternion()
                 b.location=mat3.inverted()@Vector((0,0,z));b.keyframe_insert('rotation_quaternion',frame=frame);b.keyframe_insert('location',frame=frame)
         track=rig.animation_data.nla_tracks.new();track.name=name;track.strips.new(name,0,act);track.mute=True;rig.animation_data.action=None
     export('npc_officer',True)

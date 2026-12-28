@@ -26,7 +26,20 @@ var history=[]
 var clock_string="--:--"
 var ended=false
 var blocked_player
-var prev_player_mode=0
+var prev_physics=true
+var prev_input=true
+var prev_unhandled=true
+var heading
+var reason
+var menu_button
+var fade
+var box
+var mark
+var end_type=""
+var index=0
+var last_minute=""
+var track
+var ratio=0.0
 var child_modes={}
 var view_scale=1.0
 
@@ -94,36 +107,102 @@ func _ready():
 	rect.hide()
 	toast=text_node(panel,22)
 	toast.hide()
-	bar=ColorRect.new()
-	bar.color=Color("131a20de")
+	var center=CenterContainer.new()
+	center.name="DetentionCenter"
+	panel.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	bar=PanelContainer.new()
+	bar.name="Detention"
+	bar.add_theme_stylebox_override("panel",style("0b161df2","37454b",1,10,16))
 	bar.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	panel.add_child(bar)
-	bar.hide()
+	center.add_child(bar)
+	var stack=VBoxContainer.new()
+	stack.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	stack.add_theme_constant_override("separation",10)
+	bar.add_child(stack)
+	status=text_node(stack,18)
+	track=ColorRect.new()
+	track.color=Color("314149")
+	track.custom_minimum_size=Vector2(350,4)
+	track.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	stack.add_child(track)
 	gauge=ColorRect.new()
-	gauge.color=Color("f19760")
+	gauge.color=Color("f1ac73")
 	gauge.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	bar.add_child(gauge)
-	status=text_node(bar,20)
+	track.add_child(gauge)
+	track.resized.connect(sync_bar)
+	bar.hide()
+	fade=ColorRect.new()
+	fade.color=Color.BLACK
+	fade.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	panel.add_child(fade)
+	fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	fade.hide()
 	loss=ColorRect.new()
-	loss.color=Color("0a1016ed")
+	loss.name="GameOverScreen"
+	loss.color=Color("091217f4")
 	panel.add_child(loss)
 	loss.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	loss.hide()
-	var center=CenterContainer.new()
-	loss.add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var box=VBoxContainer.new()
-	center.add_child(box)
-	box.add_theme_constant_override("separation",24)
-	var subtitle=text_node(box,18,"ЭКИПАЖ   /   452      •      ВЫ ЗАДЕРЖАНЫ")
-	subtitle.modulate=Color("fbb988")
-	text_node(box,48,"ИГРА ОКОНЧЕНА")
-	button=Button.new()
-	button.text="Начать заново"
-	button.custom_minimum_size=Vector2(290,61)
-	button.add_theme_font_size_override("font_size",25)
-	box.add_child(button)
+	var align=CenterContainer.new()
+	loss.add_child(align)
+	align.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	box=VBoxContainer.new()
+	align.add_child(box)
+	box.add_theme_constant_override("separation",16)
+	mark=text_node(box,16,"T H E    S V O    D R I V E")
+	mark.modulate=Color("ffc692")
+	heading=text_node(box,48)
+	reason=text_node(box,19)
+	reason.modulate=Color("b8cbd0")
+	var gap=Control.new()
+	gap.custom_minimum_size.y=13
+	box.add_child(gap)
+	button=action_button("Возродиться",true)
+	menu_button=action_button("Выйти в меню",false)
 	button.pressed.connect(game.restart)
+	menu_button.pressed.connect(game.leave_world)
+	get_viewport().size_changed.connect(resize)
+	resize()
+
+func style(bg,line,width,corner,margin):
+	var a=StyleBoxFlat.new()
+	a.bg_color=Color(bg)
+	a.border_color=Color(line)
+	a.set_border_width_all(width)
+	a.set_corner_radius_all(corner)
+	a.set_content_margin_all(margin)
+	return a
+
+func action_button(title,primary):
+	var b=Button.new()
+	b.text=title
+	b.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
+	b.add_theme_stylebox_override("normal",style("ecb07e" if primary else "15252d","efb989" if primary else "41535b",1,7,10))
+	b.add_theme_stylebox_override("hover",style("ffd2a8" if primary else "233942","ffcf9f" if primary else "79919d",1,7,10))
+	b.add_theme_stylebox_override("pressed",style("dca170" if primary else "304754","dba171",1,7,10))
+	b.add_theme_stylebox_override("focus",style("00000000","ffe4c5",2,7,0))
+	for k in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
+		b.add_theme_color_override(k,Color("141c20" if primary else "e5ebed"))
+	box.add_child(b)
+	return b
+
+func resize():
+	var dim=get_viewport().get_visible_rect().size
+	var k=clampf(minf(dim.x/592.0,dim.y/448.0),.46,1.22)
+	heading.add_theme_font_size_override("font_size",roundi(47*k))
+	reason.add_theme_font_size_override("font_size",roundi(17*k))
+	mark.add_theme_font_size_override("font_size",roundi(14*k))
+	status.add_theme_font_size_override("font_size",roundi(17*k))
+	track.custom_minimum_size=Vector2(roundf(341*k),4)
+	box.add_theme_constant_override("separation",roundi(14*k))
+	for b in [button,menu_button]:
+		b.add_theme_font_size_override("font_size",roundi(19*k))
+		b.custom_minimum_size=Vector2(roundf(386*k),roundf(51*k))
+
+func sync_bar():
+	gauge.size=Vector2(roundf(track.size.x*ratio),track.size.y)
 
 func notice(t,sec=2.5):
 	toast.text=t
@@ -132,6 +211,9 @@ func notice(t,sec=2.5):
 
 func refresh():
 	screen.state=state
+	screen.index=index
+	screen.phone_name=game.phone_name
+	last_minute=clock_string
 	screen.messages=history
 	screen.clock_text=clock_string
 	screen.seconds=int(elapsed)
@@ -164,13 +246,15 @@ func release_call():
 
 func toggle():
 	if ended or state in ["ring","call"]:return
+	index=0
 	state="" if state in ["inbox","sms"] else "inbox"
 	sms_remaining=0
 	refresh()
 
 func receive_sms(stamp,notify=true):
+	index=0
 	history.push_front(stamp)
-	history=history.slice(0,12)
+	history=history.slice(0,16)
 	if not notify or ended:return
 	game.audio.play("phone_sms")
 	if state in ["ring","call"]:
@@ -181,39 +265,60 @@ func receive_sms(stamp,notify=true):
 		sms_remaining=5.0
 	refresh()
 
-func detention(r,phase):
-	bar.visible=(r>0 or phase>0) and not ended
+func scroll(delta):
+	if state not in ["inbox","sms"]:return
+	state="inbox"
+	index=clampi(index+delta,0,maxi(history.size()-3,0))
+	refresh()
+
+func detention(seconds,phase):
+	ratio=1.0 if phase>0 else clampf(seconds/game.config.detain_seconds,0,1)
+	bar.visible=(seconds>0 or phase>0) and phase<.88 and not ended
+	bar.modulate.a=1.0-smoothstep(.35,.88,phase)
+	fade.visible=phase>2.4 and not ended
+	fade.modulate.a=smoothstep(2.4,3.0,phase)
 	if not bar.visible:return
-	status.text="ЗАДЕРЖАНИЕ   •   %d %%"%int(r*100) if phase<=0 else "ВЫ ЗАДЕРЖАНЫ"
-	gauge.size=Vector2(382*clampf(r,0,1),5)
+	status.text="ЗАДЕРЖАНИЕ   •   %d %%"%int(ratio*100) if phase<=0 else "ВЫ ЗАДЕРЖАНЫ"
+	sync_bar()
 
 func freeze_player(p):
 	if not is_instance_valid(p) or p==blocked_player:return
 	thaw()
 	blocked_player=p
-	prev_player_mode=p.process_mode
-	# HumanModel uses top_level. It and NetEntity must follow the actual player
-	# even when normal movement and interaction are suspended for the cutscene.
+	prev_physics=p.is_physics_processing()
+	prev_input=p.is_processing_input()
+	prev_unhandled=p.is_processing_unhandled_input()
+	p.set_physics_process(false)
+	p.set_process_input(false)
+	p.set_process_unhandled_input(false)
 	for c in p.get_children():
-		var script=c.get_script()
-		if c.name=="NetEntity" or (script and script.resource_path.ends_with("/human_model.gd")):
+		if c.name in ["Interactor","PlayerInput","LocalInput","Input"]:
 			child_modes[c]=c.process_mode
-			c.process_mode=Node.PROCESS_MODE_PAUSABLE
-	p.process_mode=Node.PROCESS_MODE_DISABLED
+			c.process_mode=Node.PROCESS_MODE_DISABLED
 
 func thaw():
 	if is_instance_valid(blocked_player):
-		blocked_player.process_mode=prev_player_mode
+		blocked_player.set_physics_process(prev_physics)
+		blocked_player.set_process_input(prev_input)
+		blocked_player.set_process_unhandled_input(prev_unhandled)
 	for c in child_modes:
 		if is_instance_valid(c):c.process_mode=child_modes[c]
 	child_modes.clear()
 	blocked_player=null
 
-func game_over():
+func game_over(kind="arrest"):
 	if ended:return
+	end_type=kind
 	ended=true
 	release_call()
+	heading.text="ВЫ ЗАДЕРЖАНЫ" if kind=="arrest" else "ВЫ ПОГИБЛИ"
+	reason.text="Ночной патруль остановил вас." if kind=="arrest" else "Вы попали в зону взрыва дрона."
+	button.disabled=false
+	menu_button.disabled=false
 	loss.show()
+	fade.hide()
+	panel.get_node("Phone").hide()
+	vm.render_target_update_mode=SubViewport.UPDATE_DISABLED
 	bar.hide()
 	toast.hide()
 	var core=get_node_or_null("/root/Core")
@@ -229,6 +334,8 @@ func clear():
 		if core:core.release_free_mouse(self)
 	ended=false
 	loss.hide()
+	fade.hide()
+	end_type=""
 	bar.hide()
 	toast.hide()
 	sms_remaining=0
@@ -245,12 +352,7 @@ func tick(dt):
 	if toast.visible:
 		toast.size=Vector2(dim.x,48)
 		toast.position=Vector2(0,dim.y*.17)
-	if bar.visible:
-		bar.size=Vector2(410,64)
-		bar.position=Vector2(dim.x*.5-205,dim.y*.71)
-		status.size=Vector2(410,33)
-		status.position.y=8
-		gauge.position=Vector2(14,48)
+	if state!="" and clock_string!=last_minute:refresh()
 	var prior=int(elapsed)
 	elapsed+=dt
 	if state=="ring" and elapsed>=duration:

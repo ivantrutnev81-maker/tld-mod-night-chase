@@ -1,17 +1,11 @@
 extends Node3D
 const BASE = "res://mods/night_chase_mod/"
-const WHEELS=["WheelFL","WheelFR","WheelBL","WheelBR"]
-const HINGES=["RearL","RearR","SideDoor"]
+const COSTUME_LAYER = 1 << 14
 var game
 var van
-var number=-1
-var wheels=[]
-var doors=[]
-var spots=[]
-var crew=[]
+var units={}
+var groups={}
 var air={}
-var animators=[]
-var idle_motor
 var shake=0.0
 var shake_camera
 var base_offset=Vector2.ZERO
@@ -20,12 +14,14 @@ var target_script
 var cut_camera
 var previous_camera
 var riding=false
-var cargo_lamp
-var sky_fill
-var rim
-const COSTUME_LAYER = 1 << 14
+var initial_view
+var key_light
+var side_light
+var capture_axis=Vector3.RIGHT
+var axes_time=0.0
 
-func fill_at(where,color,power,radius,private_light=false):
+
+func fill_at(parent,where,color,power,radius,private_light=false):
 	var l=OmniLight3D.new()
 	l.position=where
 	l.light_color=color
@@ -34,7 +30,7 @@ func fill_at(where,color,power,radius,private_light=false):
 	l.omni_attenuation=1.18
 	l.light_specular=.36
 	if private_light:l.light_cull_mask=COSTUME_LAYER
-	van.add_child(l)
+	parent.add_child(l)
 	return l
 
 func _ready():
@@ -57,138 +53,192 @@ func target(parent,key,where,size):
 	b.position=where
 	return b
 
-func new_van(v):
-	remove_van()
-	number=v.id
-	van=cache.chase_van.instantiate()
-	add_child(van)
-	van.global_position=game.local(v.p)
-	van.rotation.y=v.yaw
-	# Split torso hit volumes keep windscreen, tyres and driver independently hittable.
-	target(van,"body",Vector3(0,.852,0),Vector3(1.86,.82,4.32))
-	target(van,"body",Vector3(0,1.655,.59),Vector3(1.89,.94,2.88))
-	for i in 4:
-		var wheel=van.get_node(WHEELS[i])
-		wheels.append(wheel)
-		target(van,"wheel_"+str(i),wheel.position+Vector3(signf(wheel.position.x)*.07,0,0),Vector3(.32,.82,.77))
-	for k in HINGES:doors.append(van.get_node(k))
-	for s in [-1,1]:
-		var light=SpotLight3D.new()
-		light.position=Vector3(s*.692,.978,-2.36)
-		light.light_color=Color("ffdfad")
-		light.light_energy=8.5
-		light.spot_range=73
-		light.spot_angle=23
-		light.spot_attenuation=1.42
-		light.shadow_enabled=false
-		van.add_child(light)
-		spots.append(light)
+func ensure_unit(v):
+	if units.has(v.id):return units[v.id]
+	var b=load(BASE+"vehicle/tld_van.gd").new()
+	b.setup(game,v.id,cache.chase_van.instantiate(),not game.server())
+	b.transform=Transform3D(Basis(v.q),game.local(v.p))
+	add_child(b)
+	units[v.id]=b
+	var pack=[]
 	for i in 3:
-		var person=cache.npc_officer.instantiate()
-		person.name="Officer"+str(i)
-		van.add_child(person)
-		crew.append(person)
-		animators.append(person.get_node("AnimationPlayer"))
-		target(person,"crew_"+str(i),Vector3(0,1.36,-.03),Vector3(.52,.96,.49))
-	for geometry in van.find_children("*","MeshInstance3D",true,false):
+		var actor=cache.npc_officer.instantiate()
+		actor.name=v.crew[i].role
+		b.add_child(actor)
+		actor.top_level=true
+		var anim=actor.get_node("AnimationPlayer")
+		anim.play("sit_drive" if i==0 else "sit_passenger")
+		var skull=target(actor,"crew_"+str(i)+"_head",Vector3(0,1.674,-.012),Vector3(.247,.279,.261))
+		var torso=target(actor,"crew_"+str(i)+"_torso",Vector3(0,1.247,-.038),Vector3(.495,.555,.365))
+		var rig=actor.get_node("Officer/Skeleton3D")
+		pack.append({"actor":actor,"anim":anim,"rig":rig,"skull":skull,"torso":torso,
+			"head":rig.find_bone("Head"),"chest":rig.find_bone("Chest"),"init":true})
+	for geometry in b.find_children("*","MeshInstance3D",true,false):
 		geometry.layers=geometry.layers | COSTUME_LAYER
-	sky_fill=fill_at(Vector3(-3.9,5.1,-3.3),Color("c4d7ff"),2.6,13.4,true)
-	rim=fill_at(Vector3(4.6,4.2,3.8),Color("b1ccff"),2.1,13.8,true)
-	cargo_lamp=fill_at(Vector3(0,2.4,2.55),Color("ffd19a"),0,6.7)
-	fill_at(Vector3(0,1.81,-1.69),Color("ffcd93"),.36,1.92)
-	fill_at(Vector3(0,1.04,-2.61),Color("ffce91"),.51,2.44)
-	idle_motor=game.audio.play("van_engine",van)
+	fill_at(b,Vector3(-3.9,5.1,-3.3),Color("c4d7ff"),2.6,13.4,true)
+	fill_at(b,Vector3(4.6,4.2,3.8),Color("b1ccff"),2.1,13.8,true)
+	fill_at(b,Vector3(0,1.81,-1.69),Color("ffcd93"),.36,1.92)
+	fill_at(b,Vector3(0,1.04,-2.61),Color("ffce91"),.51,2.44)
+	var lamp=fill_at(b,Vector3(0,2.4,2.55),Color("ffd19a"),0,6.7)
+	groups[v.id]={"crew":pack,"lamp":lamp,"motor":game.audio.play("van_engine",b)}
+	return b
 
-func remove_van():
-	if is_instance_valid(van):
-		van.queue_free()
-	van=null
-	number=-1
-	crew.clear()
-	doors.clear()
-	wheels.clear()
-	spots.clear()
-	animators.clear()
-	idle_motor=null
+func hitbox(id,i,key):
+	if not groups.has(id):return null
+	return groups[id].crew[i].skull if key.ends_with("head") else groups[id].crew[i].torso
 
-func animate(i,clip):
-	if animators[i].current_animation!=clip:
-		animators[i].play(clip,.18)
+func discard(id):
+	var b=units.get(id)
+	if is_instance_valid(b):b.queue_free()
+	units.erase(id)
+	groups.erase(id)
 
-func walk_scene(v):
-	var t=v.scene
-	var victim=van.to_local(game.local(v.grab))
+func replica_pose(b,v,dt):
+	var to=game.local(v.p)
+	var alpha=1.0 if b.global_position.distance_to(to)>8 else 1.0-exp(-dt*20.0)
+	b.global_transform=b.global_transform.interpolate_with(Transform3D(Basis(v.q),to),alpha)
+	b.linear_velocity=v.vel
+	b._net_steer=v.steer
+	b.lights_on=v.lamps
+	for i in v.wheels.size():
+		var w=b.wheels[i]
+		w.spin=lerp_angle(w.spin,v.wheels[i].x,alpha)
+		w.distance=lerpf(w.distance,v.wheels[i].y,alpha)
 	for i in 3:
-		var officer=crew[i]
-		var side=1 if i==1 else -1
-		officer.visible=v.crew[i]>0.0
-		if i==0 or t<.24:
-			officer.position=Vector3(-.51,.167,-1.398) if i==0 else Vector3(side*.48,.139,.627)
-			officer.rotation=Vector3(0,0 if i==0 else PI,0)
-			animate(i,"sit_drive")
-			continue
-		var seat=Vector3(side*.48,.139,.627)
-		var rear=Vector3(side*.49,0,2.88)
-		var corner=Vector3(signf(victim.x)*(1.96 if i==2 else 2.45),0,3.04+(i-1)*.52)
-		var beside=victim+Vector3(-signf(victim.x)*.36,-.16,side*.67)
-		var pos=seat
-		var look=rear
-		var clip="run"
-		if t<1.28:
-			pos=seat.lerp(rear,smoothstep(.24,1.28,t))
-		elif t<2.1:
-			pos=rear.lerp(corner,smoothstep(1.28,2.1,t))
-			look=corner
-		elif t<3.36:
-			pos=corner.lerp(beside,smoothstep(2.1,3.36,t))
-			look=victim
-		elif t<4.21:
-			pos=beside
-			look=victim
-			clip="grab_detain"
-		elif t<5.24:
-			pos=beside.lerp(corner,smoothstep(4.21,5.24,t))
-			look=corner
-			clip="grab_detain"
+		var o=b.openings[i]
+		o.follow=false
+		o.target=v.doors[i]
+	if not v.free:return
+	var list=[]
+	for peer in v.seats:
+		var p=game.net.player_node(peer) if peer else null
+		if peer!=0 and not is_instance_valid(p):return
+		list.append(p)
+	if b.occupants!=list:b._apply_seats(list)
+	if b.driver()==game.player and axes_time<=0:
+		axes_time=.055
+		var intent=game.player.get("intent")
+		if intent:
+			var gas=clampf(intent.move.y+Input.get_action_strength(b.action_throttle)-Input.get_action_strength(b.action_brake),-1,1)
+			game.van_axes.rpc_id(1,v.id,Vector3(gas,1.0 if intent.jump else 0.0,-intent.move.x))
+
+func person_pose(b,v,i,person,dt,clock):
+	var n=v.crew[i]
+	var actor=person.actor
+	var s=1.0 if i==1 else -1.0
+	var driver=Vector3(-.51,.167,-1.398)
+	var seat=Vector3(s*.48,.139,.627) if n.seat!=0 else driver
+	var yaw=PI if n.seat!=0 else 0.0
+	var clip="sit_drive" if n.seat==0 else "sit_passenger"
+	var dead=n.state=="DEAD"
+	var where=b.global_transform*Transform3D(Basis(Vector3.UP,yaw),seat)
+	if n.state=="SWITCHING_SEAT" or (dead and n.blend>0 and n.seat!=0):
+		var t=smoothstep(.0,1.0,n.blend)
+		var center=Vector3(.04,.04,-.72)
+		seat=seat.lerp(center,t).lerp(center.lerp(driver,t),t)
+		yaw=lerp_angle(PI,0.0,smoothstep(.05,.69,t))
+		where=b.global_transform*Transform3D(Basis(Vector3.UP,yaw),seat)
+		if t>.75:clip="sit_drive"
+	if n.state=="ON_FOOT" or n.fallen:
+		var up=n.normal.normalized()
+		var basis=Basis(Quaternion(Vector3.UP,up))*Basis(Vector3.UP,n.yaw)
+		var stance=Transform3D(basis,game.local(n.p))
+		var stage=smoothstep(.0,1.0,n.step)
+		var threshold=b.global_transform*Transform3D(Basis(Vector3.UP,PI),Vector3(.435*s,.165,2.19))
+		if stage<.52:where=where.interpolate_with(threshold,stage/.52)
+		else:where=threshold.interpolate_with(stance,(stage-.52)/.48)
+		if stage>.45:
+			clip="grab_detain" if n.touch else ("run" if n.pace>.31 or stage<.98 else "idle")
+		if stage>.995 and not game.server() and not person.init and actor.global_position.distance_to(where.origin)<2.5:
+			where=actor.global_transform.interpolate_with(where,1.0-exp(-dt*22))
+	if dead:
+		var t=smoothstep(0,.81,clock-n.death)
+		if n.fallen:
+			clip="idle"
+			where.origin+=Vector3.UP*.205*t
+			where.basis*=Basis(Vector3.RIGHT,1.568*t)
 		else:
-			pos=corner.lerp(rear,smoothstep(5.24,5.9,t)).lerp(seat,smoothstep(5.84,6.17,t))
-			look=seat
-			clip="grab_detain"
-		officer.position=pos
-		if pos.distance_to(look)>.05:officer.rotation.y=atan2(pos.x-look.x,pos.z-look.z)
-		animate(i,clip)
-	if game.my_id()==v.target and t>0 and not game.hud.ended:
-		if not riding:begin_scene()
-		var p=game.player
-		if t>4.21:
-			victim=victim.lerp(Vector3(signf(victim.x)*2.32,.16,3.24),smoothstep(4.21,5.24,t))
-			victim=victim.lerp(Vector3(0,.3,2.88),smoothstep(5.24,5.9,t))
-			victim=victim.lerp(Vector3(0,.97,1.11),smoothstep(5.84,6.17,t))
-		if is_instance_valid(p):
-			var facing=van.to_global(Vector3(0,0,1.65))-van.to_global(victim)
-			if facing.length_squared()>.02:p.yaw=atan2(-facing.x,-facing.z)
-			p.global_position=van.to_global(victim)
-			p.velocity=Vector3.ZERO
-		var sign_x=signf(van.to_local(game.local(v.grab)).x)
-		var eye=van.to_global(Vector3(sign_x*(5.4+minf(t,4.0)*.43),2.54,4.56-t*.45))
-		var focus=van.to_global(victim.lerp(Vector3(0,0,1.32),.34)+Vector3.UP*.94)
-		var hit=game.ray(game.absolute(focus),game.absolute(eye),1)
-		if hit.size():eye=game.local(hit.position)+hit.normal*.15
-		cut_camera.global_position=eye
-		if eye.distance_to(focus)>.05:cut_camera.look_at(focus)
+			var pivot=Vector3.UP*.914
+			var turn=Basis(Vector3.RIGHT,-.92*t)*Basis(Vector3.FORWARD,t*.35*s)
+			where.origin+=where.basis*(pivot-turn*pivot+Vector3(.16*s,-.223,.13)*t)
+			where.basis*=turn
+			if n.seat==0:
+				var settle=smoothstep(.8,2.9,clock-n.death)
+				where.origin+=b.global_basis*Vector3(.49,-.09,.575+i*.435)*settle
+	actor.global_transform=where
+	if person.init:
+		person.init=false
+		actor.reset_physics_interpolation()
+	if person.anim.current_animation!=clip:person.anim.play(clip,.21)
+	person.anim.speed_scale=clampf(n.pace/5.5,.76,1.24) if clip=="run" else 1.0
+	var layer_mask=0 if dead else 256
+	person.skull.collision_layer=layer_mask
+	person.torso.collision_layer=layer_mask
+	if not dead:
+		if person.head>=0:
+			var skull=person.rig.get_bone_global_pose(person.head)
+			person.skull.position=skull.origin+skull.basis.y*.134
+		if person.chest>=0:
+			var torso=person.rig.get_bone_global_pose(person.chest)
+			person.torso.position=torso.origin+torso.basis.y*.23
+
+func show_unit(v,dt,clock):
+	var b=ensure_unit(v)
+	b.reclaimed=v.free
+	if b.replica:replica_pose(b,v,dt)
+	var pack=groups[v.id]
+	pack.lamp.light_energy=v.doors[0]*2.05
+	for light in b.lights:
+		light.visible=v.lamps
+		light.rotation=Vector3(-.083,v.sweep,0)
+	if is_instance_valid(pack.motor):
+		pack.motor.pitch_scale=.72+absf(v.speed)*.024
+		pack.motor.volume_db=-4 if v.engine else -70
+	for i in 3:person_pose(b,v,i,pack.crew[i],dt,clock)
+	return b
 
 func begin_scene():
+	if riding:return
 	riding=true
 	game.hud.release_call()
 	game.hud.freeze_player(game.player)
 	previous_camera=get_viewport().get_camera_3d()
 	cut_camera=Camera3D.new()
 	cut_camera.fov=61
+	cut_camera.near=.045
 	add_child(cut_camera)
+	initial_view=previous_camera.global_transform if previous_camera else game.player.global_transform
+	cut_camera.global_transform=initial_view
 	cut_camera.make_current()
+	key_light=fill_at(self,Vector3.ZERO,Color("c4d7f0"),2.6,7.8)
+	side_light=fill_at(self,Vector3.ZERO,Color("ffe1bb"),1.25,5.3)
+	capture_axis=Vector3.RIGHT
+	var pos=game.absolute(game.player.global_position)+Vector3.UP*1.25
+	var best=-INF
+	for i in 12:
+		var dir=Vector3.FORWARD.rotated(Vector3.UP,i*TAU/12.0)
+		var ray=game.ray(pos,pos+dir*4.8+Vector3.UP*.82,19)
+		var score=pos.distance_to(ray.position) if ray.size() else 5.0
+		if is_instance_valid(van):score+=.64*dir.dot((game.player.global_position-van.global_position).normalized())
+		if score>best:
+			capture_axis=dir
+			best=score
+
+func camera_move(v):
+	var focus=game.player.global_position+Vector3.UP*1.03
+	var eye=focus+capture_axis.rotated(Vector3.UP,v.scene*.082)*(3.52+v.scene*.18)+Vector3.UP*1.07
+	key_light.global_position=focus+capture_axis*2.35+Vector3.UP*2.7
+	side_light.global_position=focus+capture_axis.cross(Vector3.UP)*2.65+Vector3.UP*1.41
+	var hit=game.ray(game.absolute(focus),game.absolute(eye),19)
+	if hit.size():eye=game.local(hit.position)+hit.normal*.16
+	if eye.distance_to(focus)<.21:return
+	var target_view=Transform3D(Basis.looking_at(focus-eye,Vector3.UP),eye)
+	cut_camera.global_transform=initial_view.interpolate_with(target_view,smoothstep(0,.69,v.scene))
 
 func end_scene():
 	riding=false
+	for l in [key_light,side_light]:
+		if is_instance_valid(l):l.queue_free()
 	if is_instance_valid(cut_camera):
 		cut_camera.queue_free()
 	if is_instance_valid(previous_camera) and previous_camera.is_inside_tree():
@@ -196,36 +246,6 @@ func end_scene():
 	previous_camera=null
 	cut_camera=null
 	game.hud.thaw()
-
-func show_van(v,dt):
-	if v.is_empty():
-		if van:remove_van()
-		return
-	if v.id!=number:new_van(v)
-	var to=game.local(v.p)
-	var alpha=1.0 if game.server() or van.global_position.distance_to(to)>8 else 1.0-exp(-dt*17.0)
-	van.global_position=van.global_position.lerp(to,alpha)
-	van.rotation=Vector3(lerpf(van.rotation.x,v.pitch,alpha),lerp_angle(van.rotation.y,v.yaw,alpha),lerpf(van.rotation.z,v.bank,alpha))
-	for i in 4:
-		wheels[i].rotation=Vector3(-v.roll,v.steer if i<2 else 0.0,0)
-		wheels[i].scale.y=.66 if (v.tire & (1<<i)) else 1.0
-	for i in 3:doors[i].rotation.y=v.doors*[-1.85,1.85,1.33][i]
-	cargo_lamp.light_energy=v.doors*2.35
-	if v.scene>0:
-		var s=signf(van.to_local(game.local(v.grab)).x)
-		cargo_lamp.position=Vector3(s*2.7,2.75,2.45)
-		rim.position=Vector3(s*5.7,3.21,1.81)
-		rim.light_energy=3.1
-	else:
-		rim.position=Vector3(4.6,4.2,3.8)
-		rim.light_energy=2.1
-	for light in spots:
-		light.visible=v.lamps
-		light.rotation=Vector3(-.083,v.sweep,0)
-	if is_instance_valid(idle_motor):
-		idle_motor.pitch_scale=.72+absf(v.speed)*.024
-		idle_motor.volume_db=-38 if v.repair>0 else -4
-	walk_scene(v)
 
 func show_air(fleet,dt,clock):
 	var live={}
@@ -320,7 +340,19 @@ func unshake():
 	shake=0.0
 
 func update_scene(frame,dt):
-	show_van(frame[1],dt)
+	axes_time-=dt
+	var active={}
+	for data in frame[6]:
+		active[data.id]=true
+		show_unit(data,dt,frame[0])
+	var v=frame[1]
+	if v.size():
+		active[v.id]=true
+		van=show_unit(v,dt,frame[0])
+		if riding and v.target==game.my_id() and v.scene>0:camera_move(v)
+	else:van=null
+	for id in units.keys():
+		if not active.has(id):discard(id)
 	show_air(frame[2],dt,frame[0])
 	if shake>0 and is_instance_valid(shake_camera):
 		shake-=dt

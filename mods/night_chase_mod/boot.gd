@@ -1,5 +1,5 @@
 extends Node
-const VERSION = "0.1.0"
+const VERSION = "0.2.0"
 const BASE = "res://mods/night_chase_mod/"
 const PCK = "user://night_chase_mod_pack/mod.pck"
 var instance

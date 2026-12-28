@@ -3,7 +3,7 @@ import subprocess as sp, gzip, os, hashlib, tempfile, shutil
 root=Path(__file__).resolve().parents[1]
 dist=root/'dist'
 pack=dist/'mod.pck'
-setup=dist/'NightChase_0.1.0_Setup.exe'
+setup=dist/'The_SVO_Drive_0.2.0_Setup.exe'
 boot=root/'mods/night_chase_mod/boot.gd'
 csc=Path(os.environ['WINDIR'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 with tempfile.TemporaryDirectory() as work:
@@ -26,7 +26,13 @@ with tempfile.TemporaryDirectory() as work:
     assert b'NightChaseBoot=' in cfg.read_bytes() and b'TldLibrary=' in cfg.read_bytes()
     marker=profile/'night_chase_mod/assets/audio/.preserve'
     marker.write_text("test",encoding="ascii")
+    # Simulate the legacy marker and verify the actual backward-compatible path.
+    stamp=profile/'night_chase_mod_pack/.installed'
+    stamp.write_bytes(stamp.read_bytes().replace(b'The SVO Drive 0.2.0',b'Night Chase 0.1.0'))
+    (profile/'night_chase_mod_pack/mod.pck').write_bytes(b'old placeholder')
     run('--install')
+    assert stamp.read_bytes().startswith(b'The SVO Drive 0.2.0')
+    assert (profile/'night_chase_mod_pack/mod.pck').read_bytes()==pack.read_bytes()
     run('--rollback')
     assert cfg.read_bytes()==before and marker.read_text()=='test'
     run('--install')
@@ -36,7 +42,7 @@ with tempfile.TemporaryDirectory() as work:
     assert marker.exists()
     print('PASS verify, install, update, rollback, third-party hook and user audio directory')
 hashes=[]
-for f in [setup,pack,dist/'night_chase_mod-0.1.0.zip']:
+for f in [setup,pack,dist/'night_chase_mod-0.2.0.zip']:
     hashes.append(hashlib.sha256(f.read_bytes()).hexdigest()+'  '+f.name)
 (dist/'SHA256SUMS.txt').write_text('\n'.join(hashes)+'\n',encoding='ascii')
 print(*hashes,sep='\n')

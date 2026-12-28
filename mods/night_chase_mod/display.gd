@@ -3,6 +3,8 @@ extends Control
 var wallpaper
 var state = ""
 var messages = []
+var index=0
+var phone_name="Y"
 var clock_text = "22:47"
 var seconds = 0
 var font
@@ -69,14 +71,15 @@ func _draw():
 		label("ЭКСТРЕННЫЕ СЛУЖБЫ",36,213,24,AQUA)
 		if messages.is_empty():
 			middle("Сообщений пока нет",507,31,MUTED)
-		for i in mini(3,messages.size()):
+		for i in mini(3,messages.size()-index):
 			var y=252+217*i
 			pill(Rect2(30,y,452,199),Color("23414a") if i==0 else Color("20333f"))
 			label("ОПОВЕЩЕНИЕ",53,y+44,24,Color("ffb580"))
-			label(messages[i],375,y+44,23,MUTED)
+			label(messages[index+i],375,y+44,23,MUTED)
 			label("Опасность с воздуха!",53,y+96,34)
 			label("Замечены дроны.",53,y+140,30)
 			label("Найдите укрытие.",53,y+177,30)
-		middle("J   /   Убрать телефон",963,25,MUTED)
+		if messages.size()>3:middle("↑ ↓    %d – %d   /   %d"%[index+1,index+3,messages.size()],927,23,AQUA)
+		middle(phone_name+"   /   Убрать телефон",965,25,MUTED)
 	pill(Rect2(174,994,164,6),Color("adbec2"),3)
 

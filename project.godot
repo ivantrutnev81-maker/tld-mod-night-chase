@@ -1,6 +1,6 @@
 config_version=5
 [application]
-config/name="Night Chase • Workshop"
+config/name="The SVO Drive • Workshop"
 config/features=PackedStringArray("4.8")
 [rendering]
 renderer/rendering_method="gl_compatibility"
