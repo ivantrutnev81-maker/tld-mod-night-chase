@@ -1,0 +1,9 @@
+{
+  "attack_min_seconds": 210,
+  "attack_max_seconds": 480,
+  "detain_seconds": 4.5,
+  "ring_seconds": 3,
+  "silent_call_seconds": 6,
+  "van_speed": 36,
+  "debug_hotkeys": true
+}

@@ -1,0 +1,9 @@
+{
+  "phone_ring": "phone_ring.wav",
+  "phone_call_max": "phone_call_max.wav",
+  "phone_sms": "phone_sms.wav",
+  "air_raid_alert": "air_raid_alert.wav",
+  "drone_loop": "drone_loop.wav",
+  "van_engine": "van_engine.wav",
+  "explosion": "explosion.wav"
+}
